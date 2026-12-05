@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LeadFinder">
+<title>LeadFinder v2 — поиск клиентов</title>
+<style>
+:root{--bg:#f4f6fa;--card:#fff;--tx:#1b1f27;--mut:#6b7280;--ac:#2f5496;--bd:#d9dee7}
+@media(prefers-color-scheme:dark){:root{--bg:#111318;--card:#1c1f27;--tx:#eef0f4;--mut:#9aa3b2;--ac:#6d9bf0;--bd:#2c313c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,system-ui,sans-serif;padding:env(safe-area-inset-top) 12px calc(env(safe-area-inset-bottom) + 20px)}
+h1{font-size:20px;margin:16px 0 8px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin:10px 0}
+.card h2{font-size:13px;margin:0 0 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+input[type=text],input[type=number],textarea{width:100%;padding:12px;font-size:16px;border:1px solid var(--bd);border-radius:10px;background:var(--bg);color:var(--tx);font-family:inherit}
+textarea{min-height:64px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{padding:8px 12px;border:1px solid var(--bd);border-radius:20px;font-size:14px;background:var(--bg);cursor:pointer;user-select:none}
+.chip.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+label.f{display:flex;gap:10px;align-items:center;padding:7px 0;font-size:15px}
+label.f input{width:22px;height:22px;flex:none}
+.row{display:flex;gap:8px}
+.src{border-top:1px solid var(--bd);padding-top:8px;margin-top:8px}
+.hint{font-size:12px;color:var(--mut);margin:4px 0 0}
+button{font-size:17px;font-weight:600;padding:14px;border:0;border-radius:12px;background:var(--ac);color:#fff;width:100%}
+button.sec{background:var(--card);color:var(--ac);border:1px solid var(--ac);font-size:14px;padding:8px;margin-top:8px}
+button:disabled{opacity:.5}
+#log{font-size:13px;color:var(--mut);white-space:pre-wrap;max-height:140px;overflow:auto}
+.res{border-top:1px solid var(--bd);padding:10px 0}
+.res b{display:block}
+.res small{color:var(--mut);display:block;word-break:break-all}
+.res a{color:var(--ac)}
+</style>
+</head>
+<body>
+<h1>🔎 LeadFinder v2</h1>
+
+<div class="card"><h2>Города</h2>
+<input type="text" id="cities" placeholder="Москва, Казань" value="Москва"></div>
+
+<div class="card"><h2>Ниши (можно несколько)</h2><div class="chips" id="cats"></div>
+<input type="text" id="custom" placeholder="Свой запрос: стоматология, шиномонтаж" style="margin-top:10px">
+<p class="hint">Свой запрос работает для Яндекса и 2ГИС.</p></div>
+
+<div class="card"><h2>Источники и ключи API</h2>
+<label class="f"><input type="checkbox" id="uOsm" checked>OpenStreetMap (ключ не нужен)</label>
+<div class="src"><label class="f"><input type="checkbox" id="uYa">Яндекс — поиск по организациям</label>
+<textarea id="kYa" placeholder="Ключи Яндекса — по одному на строку" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div>
+<div class="src"><label class="f"><input type="checkbox" id="uGis">2ГИС — каталог</label>
+<textarea id="kGis" placeholder="Ключи 2ГИС — по одному на строку" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div>
+<label class="f" style="margin-top:6px"><input type="checkbox" id="remember" checked>Запомнить ключи на этом устройстве</label>
+<p class="hint">Если у ключа кончится лимит, страница сама возьмёт следующий из списка.</p></div>
+
+<div class="card"><h2>Фильтры</h2>
+<label class="f"><input type="checkbox" id="fNoSite" checked>Только БЕЗ сайта</label>
+<label class="f"><input type="checkbox" id="fAny" checked>Только если есть контакт</label>
+<label class="f"><input type="checkbox" id="fPhone">Только с телефоном</label>
+<label class="f"><input type="checkbox" id="fSoc">Только с соцсетью/мессенджером</label>
+<label class="f"><input type="checkbox" id="fAddr">Только с адресом</label>
+<div class="row" style="margin-top:8px">
+<input type="number" id="limit" value="300" inputmode="numeric" placeholder="Лимит">
+<input type="text" id="kw" placeholder="Слово в названии">
+</div></div>
+
+<div class="row"><button id="go">▶ Начать поиск</button><button id="stop" style="width:34%;background:#b3261e" disabled>■ Стоп</button></div>
+<div class="card"><div id="log">Готов к поиску.</div></div>
+
+<div id="out" hidden>
+<button id="dl">⬇ Сохранить CSV</button>
+<div class="card" id="list"></div>
+</div>
+
+<script>
+const CATS={
+"Одежда и обувь":["shop",["clothes","shoes","boutique","bag"],"магазин одежды"],
+"Цветы":["shop",["florist"],"цветы"],
+"Косметика":["shop",["cosmetics","perfumery","beauty"],"магазин косметики"],
+"Салоны красоты":["shop",["hairdresser","beauty"],"салон красоты"],
+"Продукты":["shop",["convenience","greengrocer","butcher","bakery","confectionery"],"продуктовый магазин"],
+"Кафе и рестораны":["amenity",["cafe","restaurant","fast_food","bar"],"кафе"],
+"Автосервис":["shop",["car_repair","car_parts","tyres","car"],"автосервис"],
+"Стройка и ремонт":["shop",["doityourself","hardware","paint","tiles"],"строительный магазин"],
+"Мебель и интерьер":["shop",["furniture","interior_decoration","kitchen"],"мебельный магазин"],
+"Электроника":["shop",["electronics","mobile_phone","computer"],"магазин электроники"],
+"Спорт":["shop",["sports","outdoor","bicycle"],"спортивный магазин"],
+"Детские товары":["shop",["toys","baby_goods"],"детский магазин"],
+"Подарки":["shop",["gift","souvenir"],"магазин подарков"],
+"Зоомагазины":["shop",["pet"],"зоомагазин"],
+"Ювелирные":["shop",["jewelry","watches"],"ювелирный магазин"],
+"Фитнес":["leisure",["fitness_centre","sports_centre","dance"],"фитнес клуб"],
+"Стоматологии":["amenity",["dentist"],"стоматология"],
+"Любые магазины":["shop",[".*"],"магазин"]};
+const SOCN=["Telegram","WhatsApp","Viber","VK","Instagram","Facebook","YouTube","OK"];
+const OSMSOC={Telegram:["contact:telegram","telegram"],WhatsApp:["contact:whatsapp","whatsapp"],Viber:["contact:viber","viber"],VK:["contact:vk","vk"],Instagram:["contact:instagram","instagram"],Facebook:["contact:facebook","facebook"],YouTube:["contact:youtube"],OK:["contact:ok"]};
+const GISSOC={telegram:"Telegram",whatsapp:"WhatsApp",viber:"Viber",vkontakte:"VK",instagram:"Instagram",facebook:"Facebook",youtube:"YouTube",odnoklassniki:"OK"};
+const OP=["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter","https://overpass.private.coffee/api/interpreter"];
+const $=id=>document.getElementById(id);
+const chosen=new Set(["Одежда и обувь"]);
+let rows=[],stopFlag=false;
+
+/* ---- сохранение настроек ---- */
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+$("kYa").value=LS.get("lf_ya")||"";$("kGis").value=LS.get("lf_gis")||"";
+$("uYa").checked=!!$("kYa").value.trim();$("uGis").checked=!!$("kGis").value.trim();
+$("cities").value=LS.get("lf_cities")||"Москва";
+
+for(const n in CATS){const c=document.createElement("div");c.className="chip"+(chosen.has(n)?" on":"");c.textContent=n;
+c.onclick=()=>{chosen.has(n)?chosen.delete(n):chosen.add(n);c.classList.toggle("on")};$("cats").appendChild(c)}
+
+const log=m=>{const l=$("log");l.textContent+="\n"+m;l.scrollTop=l.scrollHeight};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const keysOf=id=>$(id).value.split(/[\s,;]+/).map(s=>s.trim()).filter(Boolean);
+
+/* ---- модель записи ---- */
+const newRec=(name,city)=>({name,cat:"",city,addr:"",ph:[],em:[],si:[],so:Object.fromEntries(SOCN.map(k=>[k,[]])),srcs:[],hours:""});
+const add=(a,v)=>{v=(v||"").trim();if(v&&!a.includes(v))a.push(v)};
+function classify(r,url){
+  if(!url)return;let d="";
+  try{d=new URL(url.includes("//")?url:"https://"+url).hostname.toLowerCase()}catch(e){}
+  const T=[["t.me","Telegram"],["telegram","Telegram"],["wa.me","WhatsApp"],["whatsapp","WhatsApp"],["viber","Viber"],["vk.com","VK"],["vk.ru","VK"],["instagram","Instagram"],["facebook","Facebook"],["youtube","YouTube"],["ok.ru","OK"]];
+  for(const [k,n] of T)if(d.includes(k)){add(r.so[n],url);return}
+  add(r.si,url);
+}
+const splitv=(t,keys)=>{const o=[];for(const k of keys)if(t[k])for(const p of t[k].split(/[;,]\s*/))add(o,p);return o};
+const allC=r=>[...r.ph,...r.em,...SOCN.flatMap(k=>r.so[k])];
+
+/* ---- пул ключей ---- */
+class Pool{constructor(keys,name){this.k=keys;this.i=0;this.name=name}
+  get cur(){return this.k[this.i]}
+  next(){if(this.i+1<this.k.length){this.i++;log(`${this.name}: ключ исчерпан, перехожу на ключ №${this.i+1}`);return true}return false}}
+
+async function geocode(city){
+  const r=await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&q="+encodeURIComponent(city));
+  const d=await r.json();if(!d.length)throw new Error("Город не найден: "+city);
+  const [s,n,w,e]=d[0].boundingbox.map(Number);return [s,w,n,e];
+}
+
+/* ---- OpenStreetMap ---- */
+async function srcOsm(city,bb,cats,limit){
+  const [s,w,n,e]=bb;
+  const parts=cats.map(c=>{const [k,v]=CATS[c];const rx=v[0]===".*"?".":"^("+v.join("|")+")$";return `nwr["${k}"~"${rx}"]["name"](${s},${w},${n},${e});`}).join("");
+  const q=`[out:json][timeout:120];(${parts});out center tags;`;
+  let els=null;
+  for(const u of OP){try{const r=await fetch(u,{method:"POST",body:"data="+encodeURIComponent(q),headers:{"Content-Type":"application/x-www-form-urlencoded"}});
+    if(r.ok){els=(await r.json()).elements||[];break}}catch(e){log("OSM: "+e.message)}}
+  if(!els){log("OSM: серверы недоступны");return[]}
+  const out=[];
+  for(const el of els.slice(0,limit*3)){
+    const t=el.tags||{};if(!t.name)continue;
+    const r=newRec(t.name,city);
+    r.cat=t.shop||t.amenity||t.leisure||"";
+    r.addr=[t["addr:city"],t["addr:street"],t["addr:housenumber"]].filter(Boolean).join(", ");
+    r.ph=splitv(t,["phone","contact:phone","mobile","contact:mobile"]);
+    r.em=splitv(t,["email","contact:email"]);
+    r.si=splitv(t,["website","contact:website","url"]);
+    for(const k in OSMSOC)r.so[k]=splitv(t,OSMSOC[k]);
+    r.hours=t.opening_hours||"";
+    r.srcs=[["OSM",`https://www.openstreetmap.org/${el.type}/${el.id}`]];
+    out.push(r);
+  }
+  log("OSM: "+out.length);return out;
+}
+
+/* ---- Яндекс ---- */
+async function srcYandex(city,bb,queries,pool,limit){
+  const [s,w,n,e]=bb,out=[];
+  for(const q of queries){
+    let skip=0;
+    while(!stopFlag&&skip<500&&out.length<limit*3){
+      let j=null;
+      while(true){
+        const u="https://search-maps.yandex.ru/v1/?"+new URLSearchParams({text:q,type:"biz",lang:"ru_RU",apikey:pool.cur,results:50,skip,bbox:`${w},${s}~${e},${n}`,rspn:1});
+        let r;try{r=await fetch(u)}catch(err){log("Яндекс: запрос заблокирован браузером (CORS) или нет сети. Используйте ПК-версию.");return out}
+        if(r.ok){j=await r.json();break}
+        if([401,403,429].includes(r.status)){if(pool.next())continue;log("Яндекс: все ключи исчерпаны/неверны");return out}
+        log("Яндекс: ответ "+r.status);return out;
+      }
+      const feats=j.features||[];
+      for(const f of feats){
+        const p=f.properties||{},m=p.CompanyMetaData||{},name=m.name||p.name;if(!name)continue;
+        const r=newRec(name,city);
+        r.addr=m.address||"";r.cat=(m.Categories||[]).map(c=>c.name).join(", ");
+        (m.Phones||[]).forEach(x=>add(r.ph,x.formatted));
+        classify(r,m.url);
+        (m.Links||[]).forEach(l=>classify(r,l.href||(l.link||{}).href));
+        r.hours=(m.Hours||{}).text||"";
+        if(m.id)r.srcs=[["Яндекс","https://yandex.ru/maps/org/"+m.id]];
+        out.push(r);
+      }
+      if(feats.length<50)break;skip+=50;await sleep(300);
+    }
+  }
+  log("Яндекс: "+out.length);return out;
+}
+
+/* ---- 2ГИС ---- */
+async function srcGis(city,queries,pool,limit){
+  const out=[];
+  for(const q of queries){
+    let page=1,ps=50;
+    while(!stopFlag&&page<=20&&out.length<limit*3){
+      const u="https://catalog.api.2gis.com/3.0/items?"+new URLSearchParams({q:`${q} ${city}`,type:"branch",page,page_size:ps,key:pool.cur,fields:"items.contact_groups,items.full_address_name,items.rubrics,items.schedule"});
+      let r,j;try{r=await fetch(u);j=await r.json().catch(()=>({}))}catch(err){log("2ГИС: запрос заблокирован браузером (CORS) или нет сети. Используйте ПК-версию.");return out}
+      const code=(j.meta&&j.meta.code)||r.status;
+      if(code!==200){
+        if(code===400&&ps===50){ps=10;continue}
+        if([401,403,429].includes(code)){if(pool.next())continue;log("2ГИС: все ключи исчерпаны/неверны");return out}
+        log("2ГИС: код "+code);return out;
+      }
+      const items=(j.result||{}).items||[];if(!items.length)break;
+      for(const it of items){
+        if(!it.name)continue;
+        const rec=newRec(it.name,city);
+        rec.addr=it.full_address_name||"";rec.cat=(it.rubrics||[]).map(x=>x.name).join(", ");
+        for(const g of it.contact_groups||[])for(const c of g.contacts||[]){
+          const t=c.type,v=c.value||c.text;
+          if(t==="phone")add(rec.ph,c.text||v);else if(t==="email")add(rec.em,v);
+          else if(t==="website")add(rec.si,c.url||v);else if(GISSOC[t])add(rec.so[GISSOC[t]],c.url||v);
+        }
+        const fid=String(it.id||"").split("_")[0];
+        if(fid)rec.srcs=[["2ГИС","https://2gis.ru/firm/"+fid]];
+        out.push(rec);
+      }
+      if(items.length<ps)break;page++;await sleep(300);
+    }
+  }
+  log("2ГИС: "+out.length);return out;
+}
+
+/* ---- склейка дублей ---- */
+const nph=p=>{const d=p.replace(/\D/g,"");return d.length>=10?d.slice(-10):d};
+function dedupe(recs){
+  const by=new Map(),res=[];
+  for(const r of recs){
+    const keys=r.ph.map(nph).filter(Boolean).map(x=>"p"+x);
+    keys.push("n"+r.name.toLowerCase().replace(/\W/g,"")+r.addr.toLowerCase().replace(/\W/g,"").slice(0,25));
+    let base=null;for(const k of keys)if(by.has(k)){base=by.get(k);break}
+    if(!base){base=r;res.push(r)}else{
+      r.ph.forEach(v=>add(base.ph,v));r.em.forEach(v=>add(base.em,v));r.si.forEach(v=>add(base.si,v));
+      SOCN.forEach(k=>r.so[k].forEach(v=>add(base.so[k],v)));
+      r.srcs.forEach(s=>{if(!base.srcs.some(b=>b[1]===s[1]))base.srcs.push(s)});
+      base.addr=base.addr||r.addr;base.cat=base.cat||r.cat;base.hours=base.hours||r.hours;
+    }
+    keys.forEach(k=>by.set(k,base));
+  }
+  return res;
+}
+
+/* ---- запуск ---- */
+$("stop").onclick=()=>{stopFlag=true;log("Останавливаю…")};
+$("go").onclick=async()=>{
+  const cities=$("cities").value.split(/[,\n]/).map(s=>s.trim()).filter(Boolean);
+  const cats=[...chosen],custom=$("custom").value.split(",").map(s=>s.trim()).filter(Boolean);
+  if(!cities.length||!(cats.length||custom.length)){alert("Укажите город и нишу");return}
+  const useOsm=$("uOsm").checked,useYa=$("uYa").checked,useGis=$("uGis").checked;
+  const kYa=keysOf("kYa"),kGis=keysOf("kGis");
+  if(useYa&&!kYa.length){alert("Вставьте ключ Яндекса или снимите галочку");return}
+  if(useGis&&!kGis.length){alert("Вставьте ключ 2ГИС или снимите галочку");return}
+  if(!useOsm&&!useYa&&!useGis){alert("Выберите хотя бы один источник");return}
+  if($("remember").checked){LS.set("lf_ya",$("kYa").value);LS.set("lf_gis",$("kGis").value)}else{LS.del("lf_ya");LS.del("lf_gis")}
+  LS.set("lf_cities",$("cities").value);
+  const limit=parseInt($("limit").value)||300,kw=$("kw").value.trim().toLowerCase();
+  const F={no:$("fNoSite").checked,any:$("fAny").checked,ph:$("fPhone").checked,so:$("fSoc").checked,ad:$("fAddr").checked};
+  stopFlag=false;$("go").disabled=true;$("stop").disabled=false;$("out").hidden=true;$("log").textContent="Поиск…";rows=[];
+  const queries=[...cats.map(c=>CATS[c][2]),...custom];
+  const pYa=new Pool(kYa,"Яндекс"),pGis=new Pool(kGis,"2ГИС");
+  let all=[];
+  try{
+    for(const city of cities){
+      if(stopFlag)break;
+      log("=== "+city+" ===");
+      const bb=await geocode(city);await sleep(1000);
+      if(useOsm&&cats.length)all=all.concat(await srcOsm(city,bb,cats,limit));
+      if(useYa&&!stopFlag)all=all.concat(await srcYandex(city,bb,queries,pYa,limit));
+      if(useGis&&!stopFlag)all=all.concat(await srcGis(city,queries,pGis,limit));
+    }
+    const merged=dedupe(all);
+    rows=merged.filter(r=>{
+      if(F.no&&r.si.length)return false;if(F.any&&!allC(r).length)return false;if(F.ph&&!r.ph.length)return false;
+      if(F.so&&!SOCN.some(k=>r.so[k].length))return false;if(F.ad&&!r.addr)return false;
+      return !kw||r.name.toLowerCase().includes(kw)}).slice(0,limit);
+    log(`Всего ${all.length} → после склейки ${merged.length} → по фильтрам ${rows.length}`);
+    render();
+  }catch(e){log("ОШИБКА: "+e.message)}
+  $("go").disabled=false;$("stop").disabled=true;
+};
+
+function render(){
+  $("out").hidden=!rows.length;
+  $("list").innerHTML="<h2>Найдено: "+rows.length+"</h2>"+rows.map(r=>`<div class="res"><b>${esc(r.name)}</b>
+  <small>${esc(r.cat)} • ${esc(r.addr)||"адрес не указан"}</small>
+  <small>${allC(r).map(esc).join(" • ")||"нет контактов"}</small>
+  <small>${r.srcs.map(s=>`<a href="${esc(s[1])}" target="_blank" rel="noopener">${esc(s[0])}</a>`).join(" • ")}</small></div>`).join("");
+}
+
+const cell=v=>'"'+String(v||"").replace(/"/g,'""')+'"';
+$("dl").onclick=async()=>{
+  const head=["№","Организация","Категория","Город","Адрес","Телефон(ы)","Email",...SOCN,"ВСЕ КОНТАКТЫ","Текущий сайт","Часы работы","Источники","Источник (ссылка)","Заметки"];
+  const L=[head.map(cell).join(";")];
+  rows.forEach((r,i)=>L.push([i+1,r.name,r.cat,r.city,r.addr,r.ph.join(" | "),r.em.join(" | "),...SOCN.map(k=>r.so[k].join(" | ")),allC(r).join(" | "),r.si.join(" | ")||"НЕТ САЙТА",r.hours,r.srcs.map(s=>s[0]).join(", "),r.srcs.map(s=>s[1]).join(" | "),""].map(cell).join(";")));
+  const file=new File(["\uFEFF"+L.join("\n")],"clients.csv",{type:"text/csv"});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==="AbortError")return}}
+  const a=document.createElement("a");a.href=URL.createObjectURL(file);a.download="clients.csv";a.click();
+};
+</script>
+</body>
+</html>
